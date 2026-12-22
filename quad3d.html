@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Exploded quad — where the noise comes from</title>
+<style>
+  :root{--bg:#0d1014;--card:#161b22;--line:#26303b;--ink:#e8edf2;--dim:#8b98a6;--hot:#ff6a3d;--cool:#3dc8ff;--good:#57d98a}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  main{max-width:760px;margin:0 auto;padding:18px 14px 40px}
+  header h1{font-size:20px;margin:0 0 4px}
+  .lead{color:var(--dim);margin:0 0 14px;font-size:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 14px}
+  .hint{color:var(--dim);font-size:13px;margin:8px 0 0}
+  .ctl{display:flex;align-items:center;gap:10px;margin-top:12px}
+  .ctl label{flex:0 0 auto;color:var(--dim);font-size:13px}
+  .ctl b{color:var(--ink);font-weight:600}
+  input[type=range]{flex:1;accent-color:var(--cool);height:28px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .chip{background:#1d2530;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+  .chip.on{background:var(--hot);border-color:var(--hot);color:#150b07}
+  #stage{position:relative;height:430px;border-radius:12px;overflow:hidden;background:radial-gradient(circle at 50% 40%,#16212c 0%,#0a0d11 75%);touch-action:none}
+  #gl{display:block;width:100%;height:100%}
+  .lab{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:11px;line-height:1.2;color:#dfe8f0;background:rgba(10,13,17,.72);border:1px solid var(--line);border-radius:7px;padding:2px 6px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .2s}
+  .lab small{display:block;color:var(--dim);font-size:10px}
+  @media (max-width:480px){ #stage{height:340px} .lab{font-size:10px} .lab small{display:none} }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Your 5" quad, taken apart</h1>
+  <p class="lead">The same drone as before, as a 3D exploded view. Drag to spin, pinch or scroll to zoom, slide to take it apart, tap a part to see what noise it makes. <span style="opacity:.6">v1</span></p>
+</header>
+
+<div class="card">
+  <div id="stage">
+    <canvas id="gl"></canvas>
+  </div>
+  <div class="ctl">
+    <label>Take it apart <b id="vE">0%</b></label>
+    <input id="ex" type="range" min="0" max="100" value="0">
+  </div>
+  <div class="chips" id="chips">
+    <button class="chip on" data-k="all">Show all</button>
+    <button class="chip" data-k="props">Blade tips</button>
+    <button class="chip" data-k="motors">Motors</button>
+    <button class="chip" data-k="frame">Frame</button>
+    <button class="chip" data-k="body">Battery / camera</button>
+  </div>
+  <p class="hint" id="info">Props at the four corners: about 80–90% of the sound comes from the blade tips. Slide to pull the quad apart.</p>
+  <p class="hint"><a href="./index.html" style="color:var(--cool)">← back to the noise page</a></p>
+</div>
+</main>
+
+<script type="module">
+import * as THREE from './vendor/three.module.min.js';
+
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(34, 1, 0.01, 20);
+camera.position.set(0.50, 0.36, 0.60);
+camera.lookAt(0, 0.01, 0);
+
+scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x0b0f14, 1.15));
+const d1 = new THREE.DirectionalLight(0xffffff, 1.7); d1.position.set(0.5, 1, 0.6); scene.add(d1);
+const d2 = new THREE.DirectionalLight(0x55ccff, 0.55); d2.position.set(-0.6, 0.25, -0.5); scene.add(d2);
+
+const root = new THREE.Group();
+scene.add(root);
+
+const parts = [];   // {o, base, dir, dist, key, anchor, text}
+function M(color, metal=0.3, rough=0.55){
+  return new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
+}
+function mesh(geo, mat){ return new THREE.Mesh(geo, mat); }
+
+function addPart(o, base, dir, dist, key, text, anchor){
+  o.position.copy(base);
+  root.add(o);
+  const p = { o, base: base.clone(), dir: new THREE.Vector3(...dir).normalize(), dist, key, text, anchor: anchor || new THREE.Vector3() };
+  parts.push(p);
+  return p;
+}
+
+const C = { hot:0xff6a3d, arm:0x7b6cff, dark:0x1b232c, plate:0x2a3947, metal:0x9fb6c9, good:0x57d98a, cool:0x3dc8ff, gold:0xffd23d, board:0x1f7a4d };
+
+// ---- four corners: arms, motors, props ----
+const corners = [[1,1],[1,-1],[-1,1],[-1,-1]];
+const props = [];
+corners.forEach(([sx,sz],i)=>{
+  // arm
+  const arm = mesh(new THREE.BoxGeometry(0.135, 0.006, 0.014), M(C.arm, 0.4, 0.5));
+  const ang = Math.atan2(sz, sx);
+  arm.rotation.y = -ang;
+  addPart(arm, new THREE.Vector3(sx*0.055, -0.004, sz*0.055), [sx,0,sz], 0.115, 'frame',
+          'Frame arm — carbon plate. Rings at a few hundred Hz; thin arms buzz.', new THREE.Vector3(0,0,0));
+
+  // motor
+  const mg = new THREE.Group();
+  const bell = mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.026, 24), M(C.metal, 0.85, 0.25));
+  const stator = mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.008, 20), M(C.dark, 0.4, 0.6));
+  stator.position.y = 0.016;
+  const top = mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.004, 16), M(C.hot, 0.5, 0.4));
+  top.position.y = 0.021;
+  mg.add(bell, stator, top);
+  addPart(mg, new THREE.Vector3(sx*0.105, 0.016, sz*0.105), [sx*0.4,0.75,sz*0.4], 0.08, 'motors',
+          'Motor — the bell spins at 25–35 000 rpm. Its own electrical whine sits above the prop tone.', new THREE.Vector3(0,0.01,0));
+
+  // prop
+  const pg = new THREE.Group();
+  const pm = M(C.hot, 0.25, 0.5);
+  const b1 = mesh(new THREE.BoxGeometry(0.060, 0.0028, 0.015), pm);
+  b1.position.x = 0.036; b1.rotation.x = 0.22;
+  const b2 = mesh(new THREE.BoxGeometry(0.060, 0.0028, 0.015), pm);
+  b2.position.x = -0.036; b2.rotation.x = -0.22;
+  const hub = mesh(new THREE.CylinderGeometry(0.008, 0.009, 0.011, 18), M(C.dark, 0.5, 0.4));
+  const nut = mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.005, 12), M(C.metal, 0.8, 0.3));
+  nut.position.y = 0.008;
+  pg.add(b1, b2, hub, nut);
+  const prop = addPart(pg, new THREE.Vector3(sx*0.105, 0.045, sz*0.105), [sx*0.25,1,sz*0.25], 0.145, 'props',
+          'Prop — the blade tip cuts the air 160 m/s at full throttle. Blade-pass tone plus whoosh; 80–90% of the noise.', new THREE.Vector3(0.03,0,0));
+  props.push(pg);
+});
+
+// ---- frame plates ----
+const bottom = mesh(new THREE.BoxGeometry(0.092, 0.006, 0.092), M(C.plate, 0.4, 0.55));
+addPart(bottom, new THREE.Vector3(0, -0.012, 0), [0,-1,0], 0.07, 'frame',
+        'Bottom plate — bolts hold the arms and take the prop load.', null);
+const topP = mesh(new THREE.BoxGeometry(0.086, 0.005, 0.086), M(C.plate, 0.4, 0.55));
+addPart(topP, new THREE.Vector3(0, 0.028, 0), [0,1,0], 0.055, 'frame',
+        'Top plate — a stiff sandwich with the bottom plate; it carries some of the vibration, which is how the frame hums.', null);
+
+// ---- electronics stack ----
+const stack = new THREE.Group();
+const esc = mesh(new THREE.BoxGeometry(0.046, 0.004, 0.046), M(C.board, 0.3, 0.6));
+const fc = mesh(new THREE.BoxGeometry(0.036, 0.004, 0.036), M(0x22506b, 0.3, 0.6));
+fc.position.y = 0.011;
+const chip = mesh(new THREE.BoxGeometry(0.016, 0.003, 0.016), M(0x0b0f14, 0.1, 0.4));
+chip.position.y = 0.015;
+stack.add(esc, fc, chip);
+addPart(stack, new THREE.Vector3(0, 0.002, 0), [0,1,0.15], 0.11, 'body',
+        'ESC + flight controller — they switch the motor coils tens of thousands of times a second; that is the high whine sound.', new THREE.Vector3(0,0.008,0));
+
+// ---- battery ----
+const bat = new THREE.Group();
+const cell = mesh(new THREE.BoxGeometry(0.058, 0.024, 0.098), M(C.good, 0.2, 0.6));
+const strap = mesh(new THREE.BoxGeometry(0.062, 0.004, 0.02), M(C.dark, 0.2, 0.7));
+strap.position.y = 0.013;
+const wires = mesh(new THREE.CylinderGeometry(0.002,0.002,0.05,10), M(C.hot, 0.2, 0.5));
+wires.rotation.z = Math.PI/2; wires.position.set(0.045, 0.006, 0.02);
+bat.add(cell, strap, wires);
+addPart(bat, new THREE.Vector3(0, 0.052, -0.022), [0,0.8,-0.9], 0.13, 'body',
+        'Battery — 6S pack, the heaviest piece. It adds inertia and a little low knock when the quad hits a gust.', new THREE.Vector3(0,0.012,0));
+
+// ---- camera ----
+const cam = new THREE.Group();
+const camBody = mesh(new THREE.BoxGeometry(0.028, 0.028, 0.026), M(C.dark, 0.4, 0.4));
+const lens = mesh(new THREE.CylinderGeometry(0.0095, 0.0105, 0.018, 20), M(C.metal, 0.8, 0.25));
+lens.rotation.x = Math.PI/2; lens.position.z = 0.021;
+const lensGlass = mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.002, 20), M(C.cool, 0.1, 0.1));
+lensGlass.rotation.x = Math.PI/2; lensGlass.position.z = 0.031;
+cam.add(camBody, lens, lensGlass);
+addPart(cam, new THREE.Vector3(0, 0.006, 0.062), [0,0,1], 0.13, 'body',
+        'Camera — solid and small; you hear it only when it feeds the VTX antenna.', new THREE.Vector3(0,0,0.01));
+
+// ---- antennas ----
+const ant = new THREE.Group();
+for (const s of [-1,1]){
+  const a = mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.085, 8), M(C.gold, 0.3, 0.5));
+  a.position.set(s*0.024, 0.042, -0.062);
+  a.rotation.set(0.55, 0, s*0.28);
+  ant.add(a);
+}
+addPart(ant, new THREE.Vector3(0, 0.02, -0.012), [0,0.7,-1], 0.15, 'body',
+        'Antennas — two thin whips at the back; they can whip and ping in the airflow at speed.', null);
+
+// ---- labels ----
+const labelDefs = [
+  { key:'props',  cls:'props'  },
+  { key:'motors', cls:'motors' },
+  { key:'frame',  cls:'frame'  },
+  { key:'body',   cls:'body'   },
+];
+// one label per part kind, attached to the first matching part
+const labels = [];
+const seen = {};
+for (const p of parts){
+  if (!labelDefs.some(d=>d.key===p.key) || seen[p.key]) continue;
+  seen[p.key] = true;
+  const el = document.createElement('div');
+  el.className = 'lab';
+  const title = p.key==='props' ? 'Blade tips · 80–90% of the noise'
+              : p.key==='motors' ? 'Motors · whine'
+              : p.key==='frame' ? 'Frame · hum, resonance'
+              : 'Battery, camera · minor';
+  el.innerHTML = '<b>'+title.split(' · ')[0]+'</b><small>'+title.split(' · ')[1]+'</small>';
+  stage.appendChild(el);
+  labels.push({ el, p });
+}
+
+// ---- picking ----
+const ray = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const clickable = parts.map(p=>p.o);
+function pick(ev){
+  const r = canvas.getBoundingClientRect();
+  ndc.x = ((ev.clientX - r.left)/r.width)*2 - 1;
+  ndc.y = -((ev.clientY - r.top)/r.height)*2 + 1;
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects(clickable, true);
+  if (!hits.length) return null;
+  let o = hits[0].object;
+  while (o && !parts.some(p=>p.o===o)) o = o.parent;
+  return parts.find(p=>p.o===o) || null;
+}
+let infoDefault = document.getElementById('info').textContent;
+let pickedPart = null;
+function setInfo(text){ document.getElementById('info').textContent = text; }
+
+// ---- interactions ----
+let yaw = 0.62, pitch = 0.0, dist = 1.0, autoSpin = true;
+let dragging = false, lastX = 0, lastY = 0, moved = 0, pinchD = 0;
+const pointers = new Map();
+
+canvas.addEventListener('pointerdown', e=>{
+  pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  canvas.setPointerCapture(e.pointerId);
+  if (pointers.size === 1){ dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY; autoSpin = false; }
+  if (pointers.size === 2){
+    const [a,b] = [...pointers.values()];
+    pinchD = Math.hypot(a.x-b.x, a.y-b.y);
+  }
+});
+canvas.addEventListener('pointermove', e=>{
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if (pointers.size === 2){
+    const [a,b] = [...pointers.values()];
+    const d = Math.hypot(a.x-b.x, a.y-b.y);
+    if (pinchD > 0) dist = Math.min(2.2, Math.max(0.55, dist * (pinchD/d)));
+    pinchD = d;
+    return;
+  }
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  moved += Math.abs(dx) + Math.abs(dy);
+  yaw += dx * 0.008;
+  pitch = Math.max(-0.55, Math.min(0.75, pitch + dy * 0.005));
+});
+function endPointer(e){
+  pointers.delete(e.pointerId);
+  if (pointers.size === 0 && dragged) { dragging = false; }
+}
+let dragged = false;
+canvas.addEventListener('pointerup', e=>{
+  if (moved < 8){
+    const p = pick(e);
+    if (p){ pickedPart = p; setInfo(p.text); }
+  }
+  pointers.delete(e.pointerId);
+  if (pointers.size === 0) dragging = false;
+});
+canvas.addEventListener('pointercancel', e=>{ pointers.delete(e.pointerId); dragging = false; });
+canvas.addEventListener('wheel', e=>{
+  e.preventDefault();
+  dist = Math.min(2.2, Math.max(0.55, dist * Math.exp(e.deltaY * 0.0012)));
+}, {passive:false});
+
+// chips + explode slider
+const chipsEl = document.getElementById('chips');
+let filter = 'all';
+const infoFor = {
+  all: infoDefault,
+  props: 'Blade tips — 80–90% of the noise. At full throttle the tip is near 0.7 Mach: the blade-pass tone plus broadband whoosh.',
+  motors: 'Motors — copper coils switched by the ESC make the high whine, and the spinning bell adds a thinner tone.',
+  frame: 'Frame — carbon arms and plates ring at a few hundred Hz; prop vibration feeds it, giving the low hum and buzz.',
+  body: 'Battery, camera, VTX and antennas — the battery is mass that damps vibration; antennas and loose wires rattle at speed.',
+};
+chipsEl.addEventListener('click', e=>{
+  const b = e.target.closest('.chip'); if (!b) return;
+  filter = b.dataset.k;
+  chipsEl.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on', c===b));
+  setInfo(infoFor[filter]);
+  applyFilter();
+});
+function applyFilter(){
+  for (const p of parts){
+    let on = filter === 'all' || p.key === filter;
+    p.o.traverse(o=>{
+      if (!o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(m=>{ m.transparent = !on; m.opacity = on ? 1 : 0.12; m.depthWrite = on; });
+    });
+  }
+}
+const exEl = document.getElementById('ex');
+let explode = 0;
+exEl.addEventListener('input', ()=>{ explode = exEl.value/100; document.getElementById('vE').textContent = Math.round(explode*100)+'%'; });
+
+// ---- layout ----
+function resize(){
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w/h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+// ---- loop ----
+const camBase = new THREE.Vector3(0.50, 0.36, 0.60);
+const tmp = new THREE.Vector3();
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(0.05, (now-last)/1000); last = now;
+  if (autoSpin && !dragging) yaw += dt*0.25;
+  root.rotation.y = yaw;
+  root.rotation.x = pitch*0.6;
+
+  // explode
+  for (const p of parts){
+    p.o.position.copy(p.base).addScaledVector(p.dir, p.dist*explode);
+  }
+  // props idle spin
+  const spin = 6*dt;
+  for (const pr of props) pr.rotation.y += spin;
+
+  camera.position.copy(camBase).multiplyScalar(dist);
+  camera.lookAt(0, 0.01, 0);
+
+  // labels
+  for (const L of labels){
+    const p = L.p;
+    const world = p.o.position.clone().add(p.anchor);
+    world.applyMatrix4(root.matrixWorld);
+    world.project(camera);
+    const vis = explode > 0.15 && world.z < 1 && Math.abs(world.x) < 1.1 && Math.abs(world.y) < 1.1;
+    L.el.style.opacity = vis ? 1 : 0;
+    if (vis){
+      L.el.style.transform = 'translate(-50%,-50%) translate(' + ((world.x*0.5+0.5)*stage.clientWidth) + 'px,' + ((-world.y*0.5+0.5)*stage.clientHeight) + 'px)';
+    }
+  }
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+applyFilter();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
