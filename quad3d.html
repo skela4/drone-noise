@@ -25,6 +25,8 @@
   .lab{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:11px;line-height:1.2;color:#dfe8f0;background:rgba(10,13,17,.72);border:1px solid var(--line);border-radius:7px;padding:2px 6px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .2s}
   .lab small{display:block;color:var(--dim);font-size:10px}
   @media (max-width:480px){ #stage{height:340px} .lab{font-size:10px} .lab small{display:none} }
+  body.plain #stage{background:#e9eef2}
+  body.plain .lab, body.plain .ctl, body.plain .chips, body.plain .hint, body.plain header{display:none}
 </style>
 </head>
 <body>
@@ -56,6 +58,7 @@
 
 <script type="module">
 import * as THREE from './vendor/three.module.min.js';
+if (location.search.includes('plain')) document.body.classList.add('plain');
 
 const stage = document.getElementById('stage');
 const canvas = document.getElementById('gl');
@@ -225,6 +228,7 @@ function setInfo(text){ document.getElementById('info').textContent = text; }
 
 // ---- interactions ----
 let yaw = 0.62, pitch = 0.0, dist = 1.0, autoSpin = true;
+if (location.search.includes('plain')) { yaw = 0.75; pitch = 0.28; autoSpin = false; }
 let dragging = false, lastX = 0, lastY = 0, moved = 0, pinchD = 0;
 const pointers = new Map();
 

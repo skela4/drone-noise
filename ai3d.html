@@ -27,7 +27,7 @@
 <main>
 <header>
   <h1>One photo → 3D mesh, two models</h1>
-  <p class="lead">Same photo, same job: TripoSR ran locally on the GTX 1660, Hunyuan3D-2 ran on its free Hugging Face Space. Switch between the results below. <span style="opacity:.6">v2</span></p>
+  <p class="lead">Same photo, same job: TripoSR ran locally on the GTX 1660, Hunyuan3D-2 ran on its free Hugging Face Space. Switch between the results below. <span style="opacity:.6">v3</span></p>
 </header>
 <div class="card">
   <div id="stage">
@@ -35,8 +35,10 @@
     <div id="status">loading mesh…</div>
   </div>
   <div class="row">
-    <button class="mbtn on" data-m="./hunyuan_drone.glb">Hunyuan3D-2 · drone</button>
-    <button class="mbtn" data-m="./drone_ai.glb">TripoSR · drone</button>
+    <button class="mbtn on" data-m="./hunyuan_drone.glb">Hunyuan3D-2 · real photo</button>
+    <button class="mbtn" data-m="./drone_ai.glb">TripoSR · real photo</button>
+    <button class="mbtn" data-m="./simple_hunyuan.glb">Hunyuan3D-2 · simple render</button>
+    <button class="mbtn" data-m="./simple_triposr.glb">TripoSR · simple render</button>
     <button class="mbtn" data-m="./chair_ai.glb">TripoSR · chair (sanity)</button>
   </div>
   <div class="row">
@@ -48,9 +50,10 @@
 </div>
 <div class="card">
   <b>What went in</b>
-  <p class="hint">Input: a clean 5" freestyle drone render (iFlight Evoque F5 V3). Both models remove the background themselves.</p>
+  <p class="hint"><b>Input A — real photo</b>: a clean 5" freestyle drone render (iFlight Evoque F5 V3), busy background, fine detail.</p>
   <img src="./img/f5_src.png" alt="input photo" style="width:100%;border-radius:10px;display:block;margin-top:8px">
-  <img src="./cutout.png" alt="cutout" style="width:100%;border-radius:10px;display:block;margin-top:8px">
+  <p class="hint" style="margin-top:14px"><b>Input B — simple render</b>: the hand-built quad from the exploded page, flat shaded, 4 big shapes, plain background. Same prompt, same models — TripoSR now keeps the props, arms and motors.</p>
+  <img src="./img/simple_render.png" alt="simple render" style="width:100%;border-radius:10px;display:block;margin-top:8px">
 </div>
 </main>
 
