@@ -26,8 +26,8 @@
 <body>
 <main>
 <header>
-  <h1>One photo → 3D mesh</h1>
-  <p class="lead">TripoSR (Stability AI, MIT) running locally on the GTX 1660: one photo in, about 10 s of GPU, the mesh below. <span style="opacity:.6">v1</span></p>
+  <h1>One photo → 3D mesh, two models</h1>
+  <p class="lead">Same photo, same job: TripoSR ran locally on the GTX 1660, Hunyuan3D-2 ran on its free Hugging Face Space. Switch between the results below. <span style="opacity:.6">v2</span></p>
 </header>
 <div class="card">
   <div id="stage">
@@ -35,16 +35,20 @@
     <div id="status">loading mesh…</div>
   </div>
   <div class="row">
+    <button class="mbtn on" data-m="./hunyuan_drone.glb">Hunyuan3D-2 · drone</button>
+    <button class="mbtn" data-m="./drone_ai.glb">TripoSR · drone</button>
+    <button class="mbtn" data-m="./chair_ai.glb">TripoSR · chair (sanity)</button>
+  </div>
+  <div class="row">
     <button id="spinBtn" class="on">Auto-spin</button>
     <button id="wireBtn">Wireframe</button>
     <button id="flatBtn">Flat shading</button>
-    <a href="./drone_ai.glb" download style="align-self:center;font-size:13px">download mesh.glb (5.0 MB, 384³)</a>
   </div>
-  <p class="hint">It is one fused shell — no separate parts, so no exploded view without cutting it up. Drag to spin, pinch or scroll to zoom. <a href="./quad3d.html">Hand-built exploded quad →</a> · <a href="./index.html">← noise page</a></p>
+  <p class="hint">One fused shell either way — no separate parts, so no exploded view without cutting it up. Drag to spin, pinch or scroll to zoom. <a href="./quad3d.html">Hand-built exploded quad →</a> · <a href="./index.html">← noise page</a></p>
 </div>
 <div class="card">
   <b>What went in</b>
-  <p class="hint">Input: a clean 5" freestyle drone render (iFlight Evoque F5 V3). TripoSR removes the background itself (right).</p>
+  <p class="hint">Input: a clean 5" freestyle drone render (iFlight Evoque F5 V3). Both models remove the background themselves.</p>
   <img src="./img/f5_src.png" alt="input photo" style="width:100%;border-radius:10px;display:block;margin-top:8px">
   <img src="./cutout.png" alt="cutout" style="width:100%;border-radius:10px;display:block;margin-top:8px">
 </div>
@@ -71,17 +75,29 @@ const d1 = new THREE.DirectionalLight(0xffffff, 2.0); d1.position.set(1, 1.6, 1.
 const d2 = new THREE.DirectionalLight(0x66ccff, 0.7); d2.position.set(-1, 0.4, -0.8); scene.add(d2);
 
 let model = null, radius = 0.5, wire = false, flat = false, spin = true;
-new GLTFLoader().load('./drone_ai.glb?v=3', (g)=>{
-  model = g.scene;
-  const box = new THREE.Box3().setFromObject(model);
-  const size = box.getSize(new THREE.Vector3());
-  const c = box.getCenter(new THREE.Vector3());
-  model.position.sub(c);
-  radius = Math.max(size.x, size.y, size.z) * 0.5;
-  scene.add(model);
-  statusEl.style.display = 'none';
-  frameR = radius / Math.sin(camera.fov*Math.PI/360) * 1.05;
-}, undefined, (e)=>{ statusEl.textContent = 'load failed'; console.error(e); });
+const loader = new GLTFLoader();
+function loadMesh(url){
+  statusEl.style.display = 'block'; statusEl.textContent = 'loading mesh…';
+  loader.load(url, (g)=>{
+    if (model){ scene.remove(model); }
+    model = g.scene;
+    const box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3());
+    const c = box.getCenter(new THREE.Vector3());
+    model.position.sub(c);
+    radius = Math.max(size.x, size.y, size.z) * 0.5;
+    scene.add(model);
+    statusEl.style.display = 'none';
+    frameR = radius / Math.sin(camera.fov*Math.PI/360) * 1.05;
+    wire = false; flat = false;
+  }, undefined, (e)=>{ statusEl.textContent = 'load failed'; console.error(e); });
+}
+const mUrl = new URLSearchParams(location.search).get('m') || './hunyuan_drone.glb';
+loadMesh(mUrl);
+document.querySelectorAll('.mbtn').forEach(b=>{
+  if (b.dataset.m === mUrl) b.classList.add('on'); else b.classList.remove('on');
+  b.onclick = ()=>{ document.querySelectorAll('.mbtn').forEach(x=>x.classList.toggle('on', x===b)); loadMesh(b.dataset.m); };
+});
 
 let yaw = 0.6, pitch = 0.1, zoom = 1.0, frameR = 1.5;
 const pointers = new Map(); let dragging=false, lastX=0, lastY=0, pinchD=0;
@@ -110,13 +126,14 @@ function applyMat(){
   if (!model) return;
   model.traverse(o=>{
     if (!o.isMesh) return;
-    const src = o.userData._srcMat || o.material;
-    o.userData._srcMat = src;
-    o.material = new THREE.MeshStandardMaterial({
-      map: src.map || null, color: src.color || 0xffffff,
-      vertexColors: !!src.vertexColors, metalness: 0.15, roughness: 0.6,
-      flatShading: flat, wireframe: wire
-    });
+    if (!o.userData._srcMat) o.userData._srcMat = o.material;
+    const src = o.userData._srcMat;
+    if (!wire && !flat){ o.material = src; return; }
+    if (!o.userData._mat) o.userData._mat = src.clone();
+    o.userData._mat.wireframe = wire;
+    o.userData._mat.flatShading = flat;
+    o.userData._mat.needsUpdate = true;
+    o.material = o.userData._mat;
   });
 }
 
