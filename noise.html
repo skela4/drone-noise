@@ -57,7 +57,7 @@
 <body>
 <main>
   <h1>Why drones make the noise they make</h1>
-  <p class="lead">Blades chop air into pressure pulses. Tap a drone, then drag the sliders. <span style="opacity:.6">v4</span></p>
+  <p class="lead">Blades chop air into pressure pulses. Tap a drone, then drag the sliders. <span style="opacity:.6">v5</span></p>
   <div class="chips" style="margin:0 0 14px">
     <a class="chip" href="#rotor" style="text-decoration:none">Rotor &amp; sound</a>
     <a class="chip" href="#where" style="text-decoration:none">Where it comes from</a>
@@ -199,7 +199,7 @@
     <canvas id="windcv" style="height:280px"></canvas>
     <div class="ctl">
       <label>Wind <b id="vWind">0 km/h</b></label>
-      <input id="wind" type="range" min="0" max="40" step="1" value="0">
+      <input id="wind_input" type="range" min="0" max="40" step="1" value="0">
     </div>
     <p class="hint" id="windText">No wind: the only whoosh is the air churned up by the props themselves — see the two downward columns of arrows.</p>
   </div>
@@ -595,7 +595,7 @@ function wFrame(t){
   requestAnimationFrame(wFrame);
 }
 
-const windEl = document.getElementById('wind');
+const windEl = document.getElementById('wind_input');
 windEl.oninput = ()=>{
   windKmh = parseInt(windEl.value,10);
   document.getElementById('vWind').textContent = windKmh ? windKmh+' km/h ('+(windKmh/3.6).toFixed(1)+' m/s)' : '0 km/h';
