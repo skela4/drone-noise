@@ -57,9 +57,15 @@
 <body>
 <main>
   <h1>Why drones make the noise they make</h1>
-  <p class="lead">Blades chop air into pressure pulses. Tap a drone, then drag the sliders. <span style="opacity:.6">v3</span></p>
+  <p class="lead">Blades chop air into pressure pulses. Tap a drone, then drag the sliders. <span style="opacity:.6">v4</span></p>
+  <div class="chips" style="margin:0 0 14px">
+    <a class="chip" href="#rotor" style="text-decoration:none">Rotor &amp; sound</a>
+    <a class="chip" href="#where" style="text-decoration:none">Where it comes from</a>
+    <a class="chip" href="#wind" style="text-decoration:none">Airflow &amp; wind</a>
+    <a class="chip" href="#summary" style="text-decoration:none">Summary</a>
+  </div>
 
-  <div class="card">
+  <div class="card" id="rotor">
     <canvas id="cv"></canvas>
     <div class="presets" id="presets"></div>
     <div class="row" style="margin-top:8px">
@@ -197,7 +203,7 @@
     </div>
     <p class="hint" id="windText">No wind: the only whoosh is the air churned up by the props themselves — see the two downward columns of arrows.</p>
   </div>
-  <div class="card">
+  <div class="card" id="summary">
     <b>Watch what changes the sound</b>
     <ul>
       <li><b>Pitch</b> = motor rpm ÷ 60 × blades. A 65 mm whoop (4 blades at ~35 000 rpm) lands at ~2 300 Hz — right in the ear's sensitive band, hence the mosquito buzz.</li>
