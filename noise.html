@@ -57,7 +57,7 @@
 <body>
 <main>
   <h1>Why drones make the noise they make</h1>
-  <p class="lead">Blades chop air into pressure pulses. Tap a drone, then drag the sliders.</p>
+  <p class="lead">Blades chop air into pressure pulses. Tap a drone, then drag the sliders. <span style="opacity:.6">v3</span></p>
 
   <div class="card">
     <canvas id="cv"></canvas>
@@ -207,9 +207,14 @@
     </ul>
     <p class="hint">Animation speeds are slowed to be visible; the tone you hear is the real calculated blade-pass pitch (the "air" part is synthesised noise).</p>
   </div>
+<div id="errbar" style="display:none;position:fixed;left:0;right:0;bottom:0;background:#5a1d12;color:#ffd9cf;font-size:12px;padding:8px 10px;z-index:9"></div>
 </main>
 
 <script>
+window.addEventListener('error', e => {
+  const d = document.getElementById('errbar');
+  if (d){ d.style.display='block'; d.textContent = 'JS error: ' + e.message + ' (line ' + e.lineno + ')'; }
+});
 const PRESETS = [
   { name:"65 mm whoop",  d:0.065, rpm:35000, blades:4 },
   { name:"5\" freestyle", d:0.127, rpm:24000, blades:3 },
@@ -421,6 +426,14 @@ document.querySelectorAll('#chips .chip').forEach(btn=>{
 });
 
 
+
+function rrect(c,x,y,w,h,r){
+  c.beginPath();
+  c.moveTo(x+r,y); c.lineTo(x+w-r,y); c.quadraticCurveTo(x+w,y,x+w,y+r);
+  c.lineTo(x+w,y+h-r); c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  c.lineTo(x+r,y+h); c.quadraticCurveTo(x,y+h,x,y+h-r);
+  c.lineTo(x,y+r); c.quadraticCurveTo(x,y,x+r,y); c.closePath();
+}
 /* ---------- wind / airflow side view ---------- */
 const wcv = document.getElementById('windcv');
 const wctx = wcv.getContext('2d');
@@ -537,12 +550,12 @@ function wFrame(t){
   wctx.strokeStyle = '#7b6cff'; wctx.lineWidth = 6; wctx.lineCap = 'round';
   wctx.beginPath(); wctx.moveTo(-rotorDX,0); wctx.lineTo(rotorDX,0); wctx.stroke();
   wctx.fillStyle = '#2a3947'; wctx.strokeStyle = '#57d98a'; wctx.lineWidth = 2;
-  wctx.beginPath(); wctx.roundRect(-30, -12, 60, 24, 8); wctx.fill(); wctx.stroke();
+  rrect(wctx, -30, -12, 60, 24, 8); wctx.fill(); wctx.stroke();
   wctx.fillStyle = '#0d1014';
-  wctx.beginPath(); wctx.roundRect(-10, -24, 20, 11, 3); wctx.fill();
+  rrect(wctx, -10, -24, 20, 11, 3); wctx.fill();
   for (const sg of [-1,1]){
     wctx.fillStyle = '#3dc8ff';
-    wctx.beginPath(); wctx.roundRect(sg*rotorDX-9, -8, 18, 16, 4); wctx.fill();
+    rrect(wctx, sg*rotorDX-9, -8, 18, 16, 4); wctx.fill();
     // spinning prop disc (side view)
     for (let k=0;k<5;k++){
       wctx.strokeStyle = `rgba(159,182,201,${0.20+0.12*Math.sin(t*0.02+k)})`;
