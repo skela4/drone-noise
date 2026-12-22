@@ -57,7 +57,7 @@
 <body>
 <main>
   <h1>Why drones make the noise they make</h1>
-  <p class="lead">Blades chop air into pressure pulses. Tap a drone, then drag the sliders. <span style="opacity:.6">v5</span></p>
+  <p class="lead">Blades chop air into pressure pulses. Tap a drone, then drag the sliders. <span style="opacity:.6">v6</span></p>
   <div class="chips" style="margin:0 0 14px">
     <a class="chip" href="#rotor" style="text-decoration:none">Rotor &amp; sound</a>
     <a class="chip" href="#where" style="text-decoration:none">Where it comes from</a>
@@ -194,14 +194,20 @@
   </div>
 
   <div class="card" id="wind">
-    <b>Air flow: what the props do to the air</b>
-    <p class="hint" style="margin:4px 0 6px">Side view. Each prop pulls air in from above and throws it down (downwash); wind pushes the whole plume sideways and adds turbulence. Both are the "whoosh".</p>
-    <canvas id="windcv" style="height:280px"></canvas>
+    <b>The wind the drone makes (downwash)</b>
+    <p class="hint" style="margin:4px 0 6px">Hover, side view. Each prop pulls air in from above and fires a jet at the ground. Height is to scale; the drone is drawn bigger than real so you can see it.</p>
+    <canvas id="windcv" style="height:300px"></canvas>
+    <div class="chips" id="dchips" style="margin-top:10px"></div>
     <div class="ctl">
-      <label>Wind <b id="vWind">0 km/h</b></label>
-      <input id="wind_input" type="range" min="0" max="40" step="1" value="0">
+      <label>Hover height <b id="vH">1.0 m</b></label>
+      <input id="hgt" type="range" min="10" max="300" step="5" value="100">
     </div>
-    <p class="hint" id="windText">No wind: the only whoosh is the air churned up by the props themselves — see the two downward columns of arrows.</p>
+    <div class="stats">
+      <div class="stat"><b id="w0v">—</b><span>air speed at the prop</span></div>
+      <div class="stat"><b id="wgv">—</b><span>speed at the ground</span></div>
+      <div class="stat"><b id="wwv">—</b><span>jet width at ground</span></div>
+    </div>
+    <p class="hint" id="windText">—</p>
   </div>
   <div class="card" id="summary">
     <b>Watch what changes the sound</b>
@@ -440,186 +446,257 @@ function rrect(c,x,y,w,h,r){
   c.lineTo(x+r,y+h); c.quadraticCurveTo(x,y+h,x,y+h-r);
   c.lineTo(x,y+r); c.quadraticCurveTo(x,y,x+r,y); c.closePath();
 }
-/* ---------- wind / airflow side view ---------- */
+
+/* ---------- downwash: the wind the drone itself makes ---------- */
 const wcv = document.getElementById('windcv');
 const wctx = wcv.getContext('2d');
-let windKmh = 0;
-const WP = [];
-const WN = 700;
+const AIR = 1.225;
+const DRONES = [
+  { name:"65 mm whoop", m:0.025, d:0.065, note:"tiny: barely moves a leaf at arm's length." },
+  { name:"5\" freestyle", m:0.65, d:0.127, note:"enough to flatten grass, lift dust, tilt a paper cup; up close it stings." },
+  { name:"10\" cine", m:1.5, d:0.254, note:"a wide, heavy push; it can tip a light chair." },
+];
+let dIdx = 1, hoverH = 1.0;
+const WP2 = [];
+const WN2 = 600;
+
+function wBase(){ const D = DRONES[dIdx]; return Math.sqrt(D.m*9.81/(2*AIR*4*Math.PI*Math.pow(D.d/2,2))); }
+function jetAt(z){ const D = DRONES[dIdx]; return wBase()/Math.sqrt(1 + z/(10*D.d)); }
+function jetR(z){ const D = DRONES[dIdx]; return D.d/2 + 0.2*z; }
+
 function wResize(){
   const dpr = window.devicePixelRatio || 1;
   const w = wcv.clientWidth, h = wcv.clientHeight;
   wcv.width = Math.round(w*dpr); wcv.height = Math.round(h*dpr);
   wctx.setTransform(dpr,0,0,dpr,0,0);
-  if (WP.length === 0){
-    for (let i=0;i<WN;i++) WP.push({x:Math.random()*w, y:Math.random()*h});
+  while (WP2.length < WN2){
+    const pt = {x:0,y:0,life:Math.random()*50};
+    pt.x = w*0.5 + (Math.random()*2-1)*w*0.3; pt.y = Math.random()*h;
+    WP2.push(pt);
   }
 }
 window.addEventListener('resize', wResize);
 
-function makeField(t, w, h){
-  const cx = w/2, bodyY = h*0.32;
-  const R = Math.min(60, w*0.105);
-  const rotorDX = R*1.3;
-  const windMs = windKmh/3.6;
-  const U = windMs*16;
-  const tilt = Math.min(0.42, windMs*0.035);
-  const hubs = [-1,1].map(sg=>({
-    x: cx + sg*rotorDX*Math.cos(tilt),
-    y: bodyY + sg*rotorDX*Math.sin(tilt)
-  }));
-  const DOWN = 175;
-  const gust = U*(1 + 0.28*Math.sin(t*0.0009) + 0.14*Math.sin(t*0.0023+1.3));
-  function vel(px,py){
-    let vx = gust, vy = 0;
-    vx += Math.sin(py*0.045 + t*0.0012 + px*0.004)*20;
-    vy += Math.cos(px*0.05 - t*0.0010)*18;
-    for (const hu of hubs){
-      const dx = px - hu.x;
-      if (Math.abs(dx) > R*1.15) continue;
-      const g = Math.exp(-(dx/(R*0.72))*(dx/(R*0.72)));
-      if (py > hu.y){
-        const ramp = Math.min(1, (py - hu.y)/(R*0.45));
-        vy += DOWN*g*ramp;
-        vx -= dx*0.30*g;
-      } else {
-        const up = Math.min(1, (hu.y - py)/(R*1.8));
-        vy += DOWN*0.45*g*up;
-        vx -= dx*1.25*g*up;
-      }
-    }
-    return [vx,vy];
-  }
-  return {cx, bodyY, R, rotorDX, hubs, tilt, U, windMs, vel};
+function spawn(pt){
+  const w = wcv.clientWidth, h = wcv.clientHeight;
+  const groundY = h - 26;
+  const s = (groundY - 34)/3.2;
+  const D0 = DRONES[dIdx];
+  const rv = 16 + 100*D0.d;
+  const rdx = rv*1.25;
+  const droneY = Math.max(26, groundY - hoverH*s - 16);
+  const hub = Math.random() < 0.5 ? -rdx : rdx;
+  pt.x = w*0.5 + hub + (Math.random()*2-1)*rv*0.95;
+  pt.y = Math.max(2, droneY - (0.02 + Math.random()*0.20)*s);
+  pt.life = 150 + Math.random()*130;
 }
 
 function wFrame(t){
   const w = wcv.clientWidth, h = wcv.clientHeight;
+  const D = DRONES[dIdx];
   const dt = 0.016;
-  const F = makeField(t, w, h);
-  const {cx, bodyY, R, rotorDX, hubs, tilt} = F;
+  const groundY = h - 26;
+  const cx = w/2;
+  const s = (groundY - 34)/3.2;              // px per metre (true vertical scale, 3.2 m on screen)
+  const Rvis = 16 + 100*D.d;                 // rotor radius on screen, exaggerated
+  const rotorDX = Rvis*1.25;
+  const droneY = Math.max(26, groundY - hoverH*s - 16);
+  const hd = (groundY - droneY)/s;           // real height of the discs above ground (m)
+  const v0 = wBase();
+  const PXMS = 58;                           // px/s per m/s of air speed
+  const hubs = [{x:cx-rotorDX,y:droneY},{x:cx+rotorDX,y:droneY}];
+  const inGE = hoverH < D.d;
 
-  // background
+  function vel(px,py){
+    let vx = 0, vy = 0;
+    const zm = (groundY - py)/s;             // height of this point above the ground (m)
+    const zb = hd - zm;                      // metres below the discs
+    if (zb >= -0.55 && zm > 0.015){
+      const z = Math.max(0, zb);
+      const sig = Rvis*0.62 + 0.22*z*s;
+      let g = 0;
+      for (const hu of hubs){
+        const gg = Math.exp(-Math.pow((px-hu.x)/sig,2));
+        if (gg > g) g = gg;
+      }
+      const v = jetAt(z)*PXMS;
+      if (zb >= 0){
+        vy = v*g;                            // jet goes down
+        vx += ((px-cx)/Math.max(1,sig))*v*g*0.22; // slight spread
+      } else {
+        const up = Math.min(1, (-zb)/0.25);
+        vy = -v*0.35*g*up;                   // inflow above the discs
+        vx += -( (px < cx) ? 1 : -1 ) * v*0.30*g*up;
+      }
+      if (inGE && zb > 0 && zm < D.d*0.9){
+        const e = Math.abs(px-cx)/(sig*1.9);
+        if (e > 1) vy -= v*0.45*g*Math.min(1,(e-1)); // recirculation curling back up
+      }
+    }
+    // near the ground: air turns outward
+    if (py > groundY - 10){
+      const v = jetAt(hd)*PXMS;
+      const sigG = Rvis*0.62 + 0.22*hd*s;
+      let g = 0;
+      for (const hu of hubs){
+        const gg = Math.exp(-Math.pow((px-hu.x)/sigG,2));
+        if (gg > g) g = gg;
+      }
+      vy = 0;
+      vx = (px >= cx ? 1 : -1) * v*g*1.0 + (px-cx)*0.15;
+    }
+    // gentle turbulence
+    vx += Math.sin(py*0.05 + t*0.0015 + px*0.007)*10;
+    vy += Math.cos(px*0.055 - t*0.0012)*10;
+    return [vx,vy];
+  }
+
+  // background + ground
   const bg = wctx.createLinearGradient(0,0,0,h);
   bg.addColorStop(0,'#0a0d11'); bg.addColorStop(1,'#0c131a');
   wctx.fillStyle = bg; wctx.fillRect(0,0,w,h);
-
-  const speedCol = (sp, al) => {
-    const k = Math.min(1, sp/230);
-    return `rgba(${Math.round(70+185*k)},${Math.round(190-40*k)},${Math.round(255-205*k)},${al})`;
-  };
-
-  // ---- arrow field: what the air is doing everywhere ----
-  const stepX = 34, stepY = 30;
-  wctx.lineWidth = 1.5;
-  for (let gy = 22; gy < h-6; gy += stepY){
-    for (let gx = 22; gx < w-6; gx += stepX){
-      const [vx,vy] = F.vel(gx,gy);
-      const sp = Math.hypot(vx,vy);
-      const len = Math.min(24, 2 + sp*0.085);
-      const ux = vx/(sp||1), uy = vy/(sp||1);
-      const ex = gx + ux*len, ey = gy + uy*len;
-      wctx.strokeStyle = speedCol(sp, 0.45);
-      wctx.beginPath(); wctx.moveTo(gx, gy); wctx.lineTo(ex, ey); wctx.stroke();
-      wctx.fillStyle = speedCol(sp, 0.6);
-      wctx.beginPath();
-      wctx.moveTo(ex, ey);
-      wctx.lineTo(ex - ux*5 - uy*2.6, ey - uy*5 + ux*2.6);
-      wctx.lineTo(ex - ux*5 + uy*2.6, ey - uy*5 - ux*2.6);
-      wctx.closePath(); wctx.fill();
-    }
+  wctx.fillStyle = '#10161d'; wctx.fillRect(0, groundY, w, h-groundY);
+  wctx.strokeStyle = '#2c4a38'; wctx.lineWidth = 2;
+  wctx.beginPath(); wctx.moveTo(0, groundY); wctx.lineTo(w, groundY); wctx.stroke();
+  // metre ticks
+  wctx.fillStyle = '#5b6b7a'; wctx.font = '10px -apple-system,sans-serif';
+  for (let mm=1; mm<=3; mm++){
+    const yy = groundY - mm*s;
+    if (yy < 18) break;
+    wctx.strokeStyle = 'rgba(120,140,160,0.25)'; wctx.lineWidth = 1;
+    wctx.beginPath(); wctx.moveTo(0,yy); wctx.lineTo(14,yy); wctx.stroke();
+    wctx.fillText(mm+' m', 18, yy+3);
   }
 
-  // ---- particles (streaks) ----
+  const col = (sp, al) => {
+    const k = Math.min(1, sp/420);
+    return `rgba(${Math.round(70+185*k)},${Math.round(195-45*k)},${Math.round(255-205*k)},${al})`;
+  };
+
+  // soft plume shading
+  const rwTop = Rvis + rotorDX;
+  const rwBot = rwTop + 0.30*hd*s;
+  const pg = wctx.createLinearGradient(0, droneY, 0, groundY);
+  pg.addColorStop(0,'rgba(61,200,255,0.16)');
+  pg.addColorStop(1,'rgba(61,200,255,0.03)');
+  wctx.fillStyle = pg;
+  wctx.beginPath();
+  wctx.moveTo(cx-rwTop, droneY+6); wctx.lineTo(cx+rwTop, droneY+6);
+  wctx.lineTo(cx+rwBot, groundY); wctx.lineTo(cx-rwBot, groundY);
+  wctx.closePath(); wctx.fill();
+
+  // particles
   wctx.lineCap = 'round';
-  for (const pt of WP){
-    const [vx,vy] = F.vel(pt.x, pt.y);
+  for (const pt of WP2){
+    const [vx,vy] = vel(pt.x, pt.y);
     const sp = Math.hypot(vx,vy);
     const ox = pt.x, oy = pt.y;
     pt.x += vx*dt; pt.y += vy*dt;
-    if (pt.x > w+10 || pt.x < -10 || pt.y > h+10 || pt.y < -10){
-      pt.y = Math.random()*h;
-      pt.x = vx >= 0 ? -6 - Math.random()*30 : w + 6 + Math.random()*30;
+    pt.life -= dt*60;
+    if (pt.life < 0 || pt.y > groundY + 4 || pt.x < -8 || pt.x > w+8 || pt.y < -4){
+      spawn(pt);
       continue;
     }
-    wctx.strokeStyle = speedCol(sp, Math.min(0.95, 0.35 + sp/220));
-    wctx.lineWidth = 2;
+    if (sp < 14) continue;
+    wctx.strokeStyle = col(sp, Math.min(0.95, 0.28 + sp/330));
+    wctx.lineWidth = 2.2;
     wctx.beginPath();
     wctx.moveTo(ox - vx*0.05, oy - vy*0.05);
     wctx.lineTo(ox, oy);
     wctx.stroke();
   }
 
-  // ---- drone ----
+  // drone
   wctx.save();
-  wctx.translate(cx, bodyY); wctx.rotate(tilt);
-  wctx.strokeStyle = '#7b6cff'; wctx.lineWidth = 6; wctx.lineCap = 'round';
+  wctx.translate(cx, droneY);
+  wctx.strokeStyle = '#7b6cff'; wctx.lineWidth = 5; wctx.lineCap = 'round';
   wctx.beginPath(); wctx.moveTo(-rotorDX,0); wctx.lineTo(rotorDX,0); wctx.stroke();
   wctx.fillStyle = '#2a3947'; wctx.strokeStyle = '#57d98a'; wctx.lineWidth = 2;
-  rrect(wctx, -30, -12, 60, 24, 8); wctx.fill(); wctx.stroke();
+  rrect(wctx, -22, -8, 44, 17, 6); wctx.fill(); wctx.stroke();
   wctx.fillStyle = '#0d1014';
-  rrect(wctx, -10, -24, 20, 11, 3); wctx.fill();
+  rrect(wctx, -7, -17, 14, 8, 3); wctx.fill();
   for (const sg of [-1,1]){
     wctx.fillStyle = '#3dc8ff';
-    rrect(wctx, sg*rotorDX-9, -8, 18, 16, 4); wctx.fill();
-    // spinning prop disc (side view)
+    rrect(wctx, sg*rotorDX-7, -6, 14, 12, 3); wctx.fill();
     for (let k=0;k<5;k++){
       wctx.strokeStyle = `rgba(159,182,201,${0.20+0.12*Math.sin(t*0.02+k)})`;
       wctx.lineWidth = 2;
       wctx.beginPath();
-      wctx.moveTo(sg*rotorDX-R, -13 - k*0.5);
-      wctx.lineTo(sg*rotorDX+R, -13 + k*0.6);
+      wctx.moveTo(sg*rotorDX-Rvis, -11 - k*0.5);
+      wctx.lineTo(sg*rotorDX+Rvis, -11 + k*0.6);
       wctx.stroke();
     }
     wctx.fillStyle = 'rgba(255,106,61,0.95)';
-    wctx.beginPath(); wctx.arc(sg*rotorDX - R, -13, 2.6, 0, Math.PI*2); wctx.fill();
-    wctx.beginPath(); wctx.arc(sg*rotorDX + R, -13, 2.6, 0, Math.PI*2); wctx.fill();
+    wctx.beginPath(); wctx.arc(sg*rotorDX-Rvis, -11, 2.4, 0, Math.PI*2); wctx.fill();
+    wctx.beginPath(); wctx.arc(sg*rotorDX+Rvis, -11, 2.4, 0, Math.PI*2); wctx.fill();
   }
   wctx.restore();
 
-  // ---- wind arrow top-left ----
-  wctx.strokeStyle = '#3dc8ff'; wctx.fillStyle = '#3dc8ff'; wctx.lineWidth = 2.2;
-  const ax = 14, ay = 22;
-  const alen = windKmh === 0 ? 0 : Math.min(90, 14 + windKmh*2.2);
-  if (alen > 0){
-    wctx.beginPath(); wctx.moveTo(ax, ay); wctx.lineTo(ax+alen, ay); wctx.stroke();
-    wctx.beginPath();
-    wctx.moveTo(ax+alen+8, ay); wctx.lineTo(ax+alen, ay-5); wctx.lineTo(ax+alen, ay+5);
-    wctx.closePath(); wctx.fill();
+  // ground effect hint
+  if (inGE){
+    wctx.strokeStyle = 'rgba(87,217,138,0.75)'; wctx.lineWidth = 2;
+    const gr = Math.min(w*0.42, Rvis*2.0 + 26);
+    for (const sg of [-1,1]){
+      wctx.beginPath();
+      wctx.arc(cx + sg*(gr+Rvis*0.5), groundY-2, 16, sg>0 ? -Math.PI*0.75 : -Math.PI*0.25, sg>0 ? -Math.PI*0.25 : Math.PI*0.25);
+      wctx.stroke();
+    }
   }
-  wctx.font = '12px -apple-system,sans-serif';
-  wctx.fillStyle = '#8b98a6';
-  wctx.fillText(windKmh === 0 ? 'still air' : 'wind ' + windKmh + ' km/h', ax, ay + 18);
-  wctx.fillText('downwash ↓', 12, h-12);
+
+  // speed scale
+  const gx = w-74, gy = h-16;
+  for (let k=0;k<=40;k++){
+    const kk = k/40;
+    wctx.fillStyle = `rgba(${Math.round(70+185*kk)},${Math.round(195-45*kk)},${Math.round(255-205*kk)},0.9)`;
+    wctx.fillRect(gx + k*1.2, gy-5, 1.4, 5);
+  }
+  wctx.fillStyle = '#8b98a6'; wctx.font = '10px -apple-system,sans-serif';
+  wctx.fillText('0', gx-8, gy-7); wctx.fillText('9 m/s', gx+44, gy-7);
+
+  wctx.fillStyle = '#8b98a6'; wctx.font = '12px -apple-system,sans-serif';
+  wctx.fillText(inGE ? 'ground effect' : 'downwash', 10, 16);
 
   requestAnimationFrame(wFrame);
 }
 
-const windEl = document.getElementById('wind_input');
-windEl.oninput = ()=>{
-  windKmh = parseInt(windEl.value,10);
-  document.getElementById('vWind').textContent = windKmh ? windKmh+' km/h ('+(windKmh/3.6).toFixed(1)+' m/s)' : '0 km/h';
+/* ---------- controls ---------- */
+const dchips = document.getElementById('dchips');
+DRONES.forEach((D,i)=>{
+  const b = document.createElement('button');
+  b.className = 'chip'; b.textContent = D.name;
+  b.onclick = ()=>{ dIdx = i; updateDownwash(); };
+  dchips.appendChild(b);
+});
+function updateDownwash(){
+  const D = DRONES[dIdx];
+  document.querySelectorAll('#dchips .chip').forEach((b,i)=>b.classList.toggle('on', i===dIdx));
+  const v0 = wBase();
+  const vg = jetAt(hoverH);
+  const rw = jetR(hoverH);
+  document.getElementById('vH').textContent = hoverH.toFixed(2).replace(/0$/,'') + ' m';
+  document.getElementById('w0v').textContent = v0.toFixed(1) + ' m/s';
+  document.getElementById('wgv').textContent = vg.toFixed(1) + ' m/s';
+  document.getElementById('wwv').textContent = Math.round(rw*2*100) + ' cm';
   let txt;
-  if (windKmh === 0) txt = 'No wind: the only whoosh is the air churned up by the props themselves — see the two downward columns of arrows.';
-  else if (windKmh < 12) txt = 'Light breeze: the columns bend; turbulence on top of the downwash adds a little whoosh.';
-  else if (windKmh < 25) txt = 'Strong breeze: the drone leans into the wind, and every gust churns the air around the discs — clearly louder whoosh.';
-  else txt = 'Near the drone\'s limit: the props fight gusts in every direction (turbulence), the whoosh dominates, and the quad has to tilt sharply just to hold position.';
+  if (hoverH < D.d){
+    txt = 'Ground effect: hovering lower than one prop diameter (' + Math.round(D.d*100) + ' cm here), the air cannot escape — it bounces off the ground and curls back up at the edges (green arrows). The quad sits on a cushion, needs less throttle, gets twitchy to control, and the bouncing air adds turbulence noise.';
+  } else {
+    txt = Math.round(hoverH*100) + ' cm below the props the jet arrives at ' + vg.toFixed(1) + ' m/s and is about ' + Math.round(rw*2*100) + ' cm wide. ' + D.note;
+  }
   document.getElementById('windText').textContent = txt;
-  if (audio && playing){ applyAudio(); }
-};
-
-wResize(); requestAnimationFrame(wFrame);
+}
+const hEl = document.getElementById('hgt');
+hEl.oninput = ()=>{ hoverH = parseInt(hEl.value,10)/100; updateDownwash(); };
 
 function applyAudio(){
   const { tip } = calc();
   const base = Math.min(0.12, 0.035*Math.pow(Math.max(tip,20)/100,1.6));
-  const windMul = 1 + windKmh/22;
-  noiseGain.gain.linearRampToValueAtTime(base*windMul, audio.currentTime+0.08);
+  noiseGain.gain.linearRampToValueAtTime(base, audio.currentTime+0.08);
 }
 
 wResize(); requestAnimationFrame(wFrame);
 
-resize(); syncInputs(); requestAnimationFrame(frame);
+wResize(); updateDownwash(); resize(); syncInputs(); requestAnimationFrame(wFrame); requestAnimationFrame(frame);
 </script>
 </body>
 </html>
