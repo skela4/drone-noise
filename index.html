@@ -195,7 +195,7 @@
       <label>Wind <b id="vWind">0 km/h</b></label>
       <input id="wind" type="range" min="0" max="40" step="1" value="0">
     </div>
-    <p class="hint" id="windText">No wind: the only whoosh is the air churned up by the props themselves.</p>
+    <p class="hint" id="windText">No wind: the only whoosh is the air churned up by the props themselves — see the two downward columns of arrows.</p>
   </div>
   <div class="card">
     <b>Watch what changes the sound</b>
@@ -426,7 +426,7 @@ const wcv = document.getElementById('windcv');
 const wctx = wcv.getContext('2d');
 let windKmh = 0;
 const WP = [];
-const WN = 520;
+const WN = 700;
 function wResize(){
   const dpr = window.devicePixelRatio || 1;
   const w = wcv.clientWidth, h = wcv.clientHeight;
@@ -438,106 +438,140 @@ function wResize(){
 }
 window.addEventListener('resize', wResize);
 
-function wFrame(t){
-  const w = wcv.clientWidth, h = wcv.clientHeight;
-  const dt = 0.016;
-  const cx = w/2;
-  const bodyY = h*0.30;
-  const R = Math.min(62, w*0.10);          // rotor radius (screen px)
-  const rotorDX = R*1.25;                  // hub offset from centre
-
+function makeField(t, w, h){
+  const cx = w/2, bodyY = h*0.32;
+  const R = Math.min(60, w*0.105);
+  const rotorDX = R*1.3;
   const windMs = windKmh/3.6;
-  const U = windMs * 14;                   // px/s ambient wind
-  const tilt = Math.min(0.42, windMs*0.035); // lean into the wind
-  // rotor hubs, rotated with the drone
+  const U = windMs*16;
+  const tilt = Math.min(0.42, windMs*0.035);
   const hubs = [-1,1].map(sg=>({
     x: cx + sg*rotorDX*Math.cos(tilt),
     y: bodyY + sg*rotorDX*Math.sin(tilt)
   }));
-  const DOWN = 150;                        // px/s downwash at the disc
+  const DOWN = 175;
+  const gust = U*(1 + 0.28*Math.sin(t*0.0009) + 0.14*Math.sin(t*0.0023+1.3));
+  function vel(px,py){
+    let vx = gust, vy = 0;
+    vx += Math.sin(py*0.045 + t*0.0012 + px*0.004)*20;
+    vy += Math.cos(px*0.05 - t*0.0010)*18;
+    for (const hu of hubs){
+      const dx = px - hu.x;
+      if (Math.abs(dx) > R*1.15) continue;
+      const g = Math.exp(-(dx/(R*0.72))*(dx/(R*0.72)));
+      if (py > hu.y){
+        const ramp = Math.min(1, (py - hu.y)/(R*0.45));
+        vy += DOWN*g*ramp;
+        vx -= dx*0.30*g;
+      } else {
+        const up = Math.min(1, (hu.y - py)/(R*1.8));
+        vy += DOWN*0.45*g*up;
+        vx -= dx*1.25*g*up;
+      }
+    }
+    return [vx,vy];
+  }
+  return {cx, bodyY, R, rotorDX, hubs, tilt, U, windMs, vel};
+}
+
+function wFrame(t){
+  const w = wcv.clientWidth, h = wcv.clientHeight;
+  const dt = 0.016;
+  const F = makeField(t, w, h);
+  const {cx, bodyY, R, rotorDX, hubs, tilt} = F;
 
   // background
   const bg = wctx.createLinearGradient(0,0,0,h);
-  bg.addColorStop(0,'#0a0d11'); bg.addColorStop(1,'#0d1218');
+  bg.addColorStop(0,'#0a0d11'); bg.addColorStop(1,'#0c131a');
   wctx.fillStyle = bg; wctx.fillRect(0,0,w,h);
 
-  // velocity field
-  const gust = U * (1 + 0.28*Math.sin(t*0.0009) + 0.14*Math.sin(t*0.0023+1.3));
-  const speedCol = sp => {
-    const k = Math.min(1, sp/260);
-    return `rgba(${Math.round(60+195*k)},${Math.round(170-60*k)},${Math.round(255-200*k)},`;
+  const speedCol = (sp, al) => {
+    const k = Math.min(1, sp/230);
+    return `rgba(${Math.round(70+185*k)},${Math.round(190-40*k)},${Math.round(255-205*k)},${al})`;
   };
 
-  // particles
-  wctx.lineCap = 'round';
-  for (const pt of WP){
-    let vx = gust, vy = 0;
-    const tx = Math.sin(pt.y*0.045 + t*0.0012 + pt.x*0.004) * 16;
-    const ty = Math.cos(pt.x*0.05 - t*0.001) * 14;
-    vx += tx; vy += ty;
-    for (const hu of hubs){
-      const dx = pt.x - hu.x;
-      const inside = Math.abs(dx) < R*1.1;
-      if (!inside) continue;
-      const g = Math.exp(-(dx/(R*0.72))*(dx/(R*0.72)));
-      if (pt.y > hu.y){                     // below the disc: downwash
-        const ramp = Math.min(1, (pt.y - hu.y)/(R*0.5));
-        vy += DOWN * g * ramp;
-        vx -= dx * 0.35 * g;                // plume narrows, then spreads below
-        vx += dx * 0.05 * ramp * g;
-      } else {                              // above the disc: air gets sucked in
-        const up = Math.min(1, (hu.y - pt.y)/(R*2.2));
-        vy += DOWN * 0.35 * g * up;
-        vx -= dx * 1.1 * g * up;
-      }
+  // ---- arrow field: what the air is doing everywhere ----
+  const stepX = 34, stepY = 30;
+  wctx.lineWidth = 1.5;
+  for (let gy = 22; gy < h-6; gy += stepY){
+    for (let gx = 22; gx < w-6; gx += stepX){
+      const [vx,vy] = F.vel(gx,gy);
+      const sp = Math.hypot(vx,vy);
+      const len = Math.min(24, 2 + sp*0.085);
+      const ux = vx/(sp||1), uy = vy/(sp||1);
+      const ex = gx + ux*len, ey = gy + uy*len;
+      wctx.strokeStyle = speedCol(sp, 0.45);
+      wctx.beginPath(); wctx.moveTo(gx, gy); wctx.lineTo(ex, ey); wctx.stroke();
+      wctx.fillStyle = speedCol(sp, 0.6);
+      wctx.beginPath();
+      wctx.moveTo(ex, ey);
+      wctx.lineTo(ex - ux*5 - uy*2.6, ey - uy*5 + ux*2.6);
+      wctx.lineTo(ex - ux*5 + uy*2.6, ey - uy*5 - ux*2.6);
+      wctx.closePath(); wctx.fill();
     }
-    const sp = Math.hypot(vx, vy);
-    const ox = pt.x, oy = pt.y;
-    pt.x += vx*dt; pt.y += vy*dt;
-    if (pt.x > w+5 || pt.x < -5 || pt.y > h+5 || pt.y < -5){
-      if (Math.random() < 0.5){ pt.x = -3; pt.y = Math.random()*h; }
-      else if (Math.random() < 0.5){ pt.x = Math.random()*w; pt.y = -3; }
-      else { pt.x = Math.random()*w; pt.y = h+2; }
-      continue;
-    }
-    wctx.strokeStyle = speedCol(sp) + Math.min(0.85, 0.25 + sp/300) + ')';
-    wctx.lineWidth = 1.6;
-    wctx.beginPath(); wctx.moveTo(ox, oy); wctx.lineTo(ox + vx*0.03, oy + vy*0.03); wctx.stroke();
   }
 
-  // drone (rotated into the wind)
+  // ---- particles (streaks) ----
+  wctx.lineCap = 'round';
+  for (const pt of WP){
+    const [vx,vy] = F.vel(pt.x, pt.y);
+    const sp = Math.hypot(vx,vy);
+    const ox = pt.x, oy = pt.y;
+    pt.x += vx*dt; pt.y += vy*dt;
+    if (pt.x > w+10 || pt.x < -10 || pt.y > h+10 || pt.y < -10){
+      pt.y = Math.random()*h;
+      pt.x = vx >= 0 ? -6 - Math.random()*30 : w + 6 + Math.random()*30;
+      continue;
+    }
+    wctx.strokeStyle = speedCol(sp, Math.min(0.95, 0.35 + sp/220));
+    wctx.lineWidth = 2;
+    wctx.beginPath();
+    wctx.moveTo(ox - vx*0.05, oy - vy*0.05);
+    wctx.lineTo(ox, oy);
+    wctx.stroke();
+  }
+
+  // ---- drone ----
   wctx.save();
   wctx.translate(cx, bodyY); wctx.rotate(tilt);
   wctx.strokeStyle = '#7b6cff'; wctx.lineWidth = 6; wctx.lineCap = 'round';
   wctx.beginPath(); wctx.moveTo(-rotorDX,0); wctx.lineTo(rotorDX,0); wctx.stroke();
   wctx.fillStyle = '#2a3947'; wctx.strokeStyle = '#57d98a'; wctx.lineWidth = 2;
   wctx.beginPath(); wctx.roundRect(-30, -12, 60, 24, 8); wctx.fill(); wctx.stroke();
-  wctx.fillStyle = '#11161c';
-  wctx.beginPath(); wctx.roundRect(-10, -22, 20, 10, 3); wctx.fill(); // camera
+  wctx.fillStyle = '#0d1014';
+  wctx.beginPath(); wctx.roundRect(-10, -24, 20, 11, 3); wctx.fill();
   for (const sg of [-1,1]){
-    // motor pod
     wctx.fillStyle = '#3dc8ff';
     wctx.beginPath(); wctx.roundRect(sg*rotorDX-9, -8, 18, 16, 4); wctx.fill();
     // spinning prop disc (side view)
     for (let k=0;k<5;k++){
-      wctx.strokeStyle = `rgba(159,182,201,${0.18+0.1*Math.sin(t*0.02+k)})`;
+      wctx.strokeStyle = `rgba(159,182,201,${0.20+0.12*Math.sin(t*0.02+k)})`;
       wctx.lineWidth = 2;
       wctx.beginPath();
-      wctx.moveTo(sg*rotorDX-R + Math.random()*2, -14 - k*0.5);
-      wctx.lineTo(sg*rotorDX+R, -14 + k*0.6);
+      wctx.moveTo(sg*rotorDX-R, -13 - k*0.5);
+      wctx.lineTo(sg*rotorDX+R, -13 + k*0.6);
       wctx.stroke();
     }
-    // tip pulses (small orange arcs)
-    wctx.fillStyle = 'rgba(255,106,61,0.9)';
-    wctx.beginPath(); wctx.arc(sg*rotorDX - R, -14, 2.5, 0, Math.PI*2); wctx.fill();
-    wctx.beginPath(); wctx.arc(sg*rotorDX + R, -14, 2.5, 0, Math.PI*2); wctx.fill();
+    wctx.fillStyle = 'rgba(255,106,61,0.95)';
+    wctx.beginPath(); wctx.arc(sg*rotorDX - R, -13, 2.6, 0, Math.PI*2); wctx.fill();
+    wctx.beginPath(); wctx.arc(sg*rotorDX + R, -13, 2.6, 0, Math.PI*2); wctx.fill();
   }
   wctx.restore();
 
-  // labels
-  wctx.fillStyle = '#8b98a6'; wctx.font = '12px -apple-system,sans-serif';
-  wctx.fillText('wind →', 12, 20);
-  wctx.fillText('downwash', Math.max(12, cx - 34), h-12);
+  // ---- wind arrow top-left ----
+  wctx.strokeStyle = '#3dc8ff'; wctx.fillStyle = '#3dc8ff'; wctx.lineWidth = 2.2;
+  const ax = 14, ay = 22;
+  const alen = windKmh === 0 ? 0 : Math.min(90, 14 + windKmh*2.2);
+  if (alen > 0){
+    wctx.beginPath(); wctx.moveTo(ax, ay); wctx.lineTo(ax+alen, ay); wctx.stroke();
+    wctx.beginPath();
+    wctx.moveTo(ax+alen+8, ay); wctx.lineTo(ax+alen, ay-5); wctx.lineTo(ax+alen, ay+5);
+    wctx.closePath(); wctx.fill();
+  }
+  wctx.font = '12px -apple-system,sans-serif';
+  wctx.fillStyle = '#8b98a6';
+  wctx.fillText(windKmh === 0 ? 'still air' : 'wind ' + windKmh + ' km/h', ax, ay + 18);
+  wctx.fillText('downwash ↓', 12, h-12);
 
   requestAnimationFrame(wFrame);
 }
@@ -547,13 +581,15 @@ windEl.oninput = ()=>{
   windKmh = parseInt(windEl.value,10);
   document.getElementById('vWind').textContent = windKmh ? windKmh+' km/h ('+(windKmh/3.6).toFixed(1)+' m/s)' : '0 km/h';
   let txt;
-  if (windKmh === 0) txt = 'No wind: the only whoosh is the air churned up by the props themselves.';
-  else if (windKmh < 12) txt = 'Light breeze: the plume bends; turbulence on top of the downwash adds a little whoosh.';
+  if (windKmh === 0) txt = 'No wind: the only whoosh is the air churned up by the props themselves — see the two downward columns of arrows.';
+  else if (windKmh < 12) txt = 'Light breeze: the columns bend; turbulence on top of the downwash adds a little whoosh.';
   else if (windKmh < 25) txt = 'Strong breeze: the drone leans into the wind, and every gust churns the air around the discs — clearly louder whoosh.';
   else txt = 'Near the drone\'s limit: the props fight gusts in every direction (turbulence), the whoosh dominates, and the quad has to tilt sharply just to hold position.';
   document.getElementById('windText').textContent = txt;
   if (audio && playing){ applyAudio(); }
 };
+
+wResize(); requestAnimationFrame(wFrame);
 
 function applyAudio(){
   const { tip } = calc();
