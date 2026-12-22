@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TripoSR quad — one photo, one 3D mesh</title>
+<style>
+  :root{--bg:#0d1014;--card:#161b22;--line:#26303b;--ink:#e8edf2;--dim:#8b98a6;--hot:#ff6a3d;--cool:#3dc8ff;--good:#57d98a}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  main{max-width:760px;margin:0 auto;padding:18px 14px 40px}
+  header h1{font-size:20px;margin:0 0 4px}
+  .lead{color:var(--dim);margin:0 0 14px;font-size:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 14px}
+  .hint{color:var(--dim);font-size:13px;margin:8px 0 0}
+  #stage{position:relative;height:430px;border-radius:12px;overflow:hidden;background:radial-gradient(circle at 50% 45%,#16212c 0%,#0a0d11 75%);touch-action:none}
+  #gl{display:block;width:100%;height:100%}
+  #status{position:absolute;left:12px;top:12px;font-size:12px;color:var(--dim)}
+  .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  button{background:#1d2530;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+  button.on{background:var(--cool);border-color:var(--cool);color:#06222e}
+  a{color:var(--cool)}
+  @media (max-width:480px){ #stage{height:340px} }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>One photo → 3D mesh</h1>
+  <p class="lead">TripoSR (Stability AI, MIT) running locally on the GTX 1660: one photo in, about 10 s of GPU, the mesh below. <span style="opacity:.6">v1</span></p>
+</header>
+<div class="card">
+  <div id="stage">
+    <canvas id="gl"></canvas>
+    <div id="status">loading mesh…</div>
+  </div>
+  <div class="row">
+    <button id="spinBtn" class="on">Auto-spin</button>
+    <button id="wireBtn">Wireframe</button>
+    <button id="flatBtn">Flat shading</button>
+    <a href="./drone_ai.glb" download style="align-self:center;font-size:13px">download mesh.glb (5.0 MB, 384³)</a>
+  </div>
+  <p class="hint">It is one fused shell — no separate parts, so no exploded view without cutting it up. Drag to spin, pinch or scroll to zoom. <a href="./quad3d.html">Hand-built exploded quad →</a> · <a href="./index.html">← noise page</a></p>
+</div>
+<div class="card">
+  <b>What went in</b>
+  <p class="hint">Input: a clean 5" freestyle drone render (iFlight Evoque F5 V3). TripoSR removes the background itself (right).</p>
+  <img src="./img/f5_src.png" alt="input photo" style="width:100%;border-radius:10px;display:block;margin-top:8px">
+  <img src="./cutout.png" alt="cutout" style="width:100%;border-radius:10px;display:block;margin-top:8px">
+</div>
+</main>
+
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
+
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('gl');
+const statusEl = document.getElementById('status');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 50);
+scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x0b0f14, 1.4));
+const d1 = new THREE.DirectionalLight(0xffffff, 2.0); d1.position.set(1, 1.6, 1.2); scene.add(d1);
+const d2 = new THREE.DirectionalLight(0x66ccff, 0.7); d2.position.set(-1, 0.4, -0.8); scene.add(d2);
+
+let model = null, radius = 0.5, wire = false, flat = false, spin = true;
+new GLTFLoader().load('./drone_ai.glb?v=3', (g)=>{
+  model = g.scene;
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const c = box.getCenter(new THREE.Vector3());
+  model.position.sub(c);
+  radius = Math.max(size.x, size.y, size.z) * 0.5;
+  scene.add(model);
+  statusEl.style.display = 'none';
+  frameR = radius / Math.sin(camera.fov*Math.PI/360) * 1.05;
+}, undefined, (e)=>{ statusEl.textContent = 'load failed'; console.error(e); });
+
+let yaw = 0.6, pitch = 0.1, zoom = 1.0, frameR = 1.5;
+const pointers = new Map(); let dragging=false, lastX=0, lastY=0, pinchD=0;
+canvas.addEventListener('pointerdown', e=>{
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY}); canvas.setPointerCapture(e.pointerId);
+  if (pointers.size===1){ dragging=true; lastX=e.clientX; lastY=e.clientY; }
+  if (pointers.size===2){ const [a,b]=[...pointers.values()]; pinchD=Math.hypot(a.x-b.x,a.y-b.y); }
+});
+canvas.addEventListener('pointermove', e=>{
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if (pointers.size===2){ const [a,b]=[...pointers.values()]; const d=Math.hypot(a.x-b.x,a.y-b.y); if(pinchD>0) zoom=Math.max(0.35, Math.min(2.5, zoom*(pinchD/d))); pinchD=d; return; }
+  if (!dragging) return;
+  yaw += (e.clientX-lastX)*0.008;
+  pitch = Math.max(-1.0, Math.min(1.2, pitch + (e.clientY-lastY)*0.006));
+  lastX=e.clientX; lastY=e.clientY;
+});
+function up(e){ pointers.delete(e.pointerId); if(pointers.size===0) dragging=false; }
+canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('wheel', e=>{ e.preventDefault(); zoom=Math.max(0.35, Math.min(2.5, zoom*Math.exp(e.deltaY*0.0012))); }, {passive:false});
+
+document.getElementById('spinBtn').onclick = (e)=>{ spin=!spin; e.currentTarget.classList.toggle('on', spin); };
+document.getElementById('wireBtn').onclick = (e)=>{ wire=!wire; e.currentTarget.classList.toggle('on', wire); applyMat(); };
+document.getElementById('flatBtn').onclick = (e)=>{ flat=!flat; e.currentTarget.classList.toggle('on', flat); applyMat(); };
+function applyMat(){
+  if (!model) return;
+  model.traverse(o=>{
+    if (!o.isMesh) return;
+    const src = o.userData._srcMat || o.material;
+    o.userData._srcMat = src;
+    o.material = new THREE.MeshStandardMaterial({
+      map: src.map || null, color: src.color || 0xffffff,
+      vertexColors: !!src.vertexColors, metalness: 0.15, roughness: 0.6,
+      flatShading: flat, wireframe: wire
+    });
+  });
+}
+
+function resize(){
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage); resize();
+
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(0.05,(now-last)/1000); last = now;
+  if (spin && !dragging) yaw += dt*0.35;
+  const R = frameR * zoom;
+  const cy = Math.cos(pitch);
+  camera.position.set(R*Math.sin(yaw)*cy, R*Math.sin(pitch), R*Math.cos(yaw)*cy);
+  camera.lookAt(0,0,0);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
